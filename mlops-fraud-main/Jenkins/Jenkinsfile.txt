@@ -1,0 +1,174 @@
+pipeline {
+    agent any
+
+    environment {
+        // Ces credentials doivent être configurés dans Jenkins
+        // Credentials ID: 'dagshub-token' (Secret Text)
+        DAGSHUB_TOKEN = credentials('dagshub-token')
+
+        // Variables d'environnement pour MLflow
+        MLFLOW_TRACKING_USERNAME = 'bassem.benhamed'
+        MLFLOW_TRACKING_PASSWORD = '${DAGSHUB_TOKEN}'
+        MLFLOW_TRACKING_URI = 'https://dagshub.com/bassem.benhamed/mlops-sep-25.mlflow'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                // Checkout automatique du repository
+                checkout scm
+            }
+        }
+
+        stage('Setup Environment') {
+            steps {
+                script {
+                    echo 'Creating Virtual Environment...'
+                    sh '''
+                        python3 -m venv venv
+                        . venv/bin/activate
+                        pip install --upgrade pip
+                        pip install -r requirements.txt
+                        pip install dagshub black flake8
+                    '''
+                }
+            }
+        }
+
+        stage('Code Quality (CI-2)') {
+            steps {
+                script {
+                    echo 'Running code quality checks: black + flake8...'
+                    sh '''
+                        . venv/bin/activate
+                        echo "--- Checking formatting with black ---"
+                        black --check backend/src/ Jenkins/ monitoring/ testing/ \
+                            || (echo "FAILED: black formatting issues found. Run: black ." && exit 1)
+                        echo "--- Static analysis with flake8 ---"
+                        flake8 backend/src/ Jenkins/ monitoring/ testing/ \
+                            --max-line-length=120 \
+                            --exclude=__pycache__,.venv,venv \
+                            --extend-ignore=E501 \
+                            || (echo "FAILED: flake8 found blocking errors." && exit 1)
+                        echo "Code quality checks PASSED."
+                    '''
+                }
+            }
+        }
+
+        stage('Data Quality Gate (CI-3)') {
+            steps {
+                script {
+                    echo 'Validating data quality before training...'
+                    sh '''
+                        . venv/bin/activate
+                        python3 -c "
+import pandas as pd, sys, os
+
+DATA_PATH = os.environ.get('DATA_PATH', 'data/fraud.csv')
+MISSING_THRESHOLD = 0.05   # Pipeline fails if any critical column exceeds 5% missing
+OUTLIER_THRESHOLD = 0.01   # Pipeline fails if extreme outliers exceed 1%
+
+if not os.path.exists(DATA_PATH):
+    print(f'WARNING: {DATA_PATH} not found — skipping data quality gate.')
+    sys.exit(0)
+
+df = pd.read_csv(DATA_PATH)
+print(f'Dataset loaded: {df.shape[0]:,} rows x {df.shape[1]} columns')
+
+# --- Missing values check ---
+non_id_cols = [c for c in df.columns if c not in ['merchant','first','last','street','city','trans_num','cc_num']]
+missing_rates = df[non_id_cols].isnull().mean()
+max_missing = missing_rates.max()
+worst_col = missing_rates.idxmax()
+print(f'Max missing rate: {max_missing*100:.2f}% (column: {worst_col})')
+
+if max_missing > MISSING_THRESHOLD:
+    print(f'PIPELINE BLOCKED: column [{worst_col}] has {max_missing*100:.1f}% missing values (threshold: {MISSING_THRESHOLD*100}%)')
+    sys.exit(1)
+
+# --- Outlier check on amount column ---
+amt_col = 'amt' if 'amt' in df.columns else ('Amount' if 'Amount' in df.columns else None)
+if amt_col:
+    q99 = df[amt_col].quantile(0.99)
+    extreme_rate = (df[amt_col] > q99 * 10).mean()
+    print(f'Extreme outlier rate in [{amt_col}]: {extreme_rate*100:.2f}%')
+    if extreme_rate > OUTLIER_THRESHOLD:
+        print(f'PIPELINE BLOCKED: extreme outlier rate {extreme_rate*100:.1f}% exceeds {OUTLIER_THRESHOLD*100}% threshold.')
+        sys.exit(1)
+
+# --- Negative amounts check ---
+if amt_col and (df[amt_col] < 0).any():
+    neg_rate = (df[amt_col] < 0).mean()
+    print(f'PIPELINE BLOCKED: {neg_rate*100:.1f}% negative amounts detected.')
+    sys.exit(1)
+
+print('Data Quality Gate PASSED.')
+"
+                    '''
+                }
+            }
+        }
+
+        stage('Continuous Training') {
+            steps {
+                script {
+                    echo 'Starting Model Training...'
+                    // Utilisation de n_jobs=-1 dans le script python pour optimiser le CPU load
+                    sh '''
+                        . venv/bin/activate
+                        python3 Jenkins/train_model.py
+                    '''
+                }
+            }
+        }
+
+        stage('Register Best Model') {
+            steps {
+                script {
+                    echo 'Registering and Loading Best Model...'
+                    sh '''
+                        . venv/bin/activate
+                        python3 Jenkins/register_best_model.py
+                    '''
+                }
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                script {
+                    echo 'Running automated tests (pytest)...'
+                    sh '''
+                        . venv/bin/activate
+                        pytest testing/ -v --tb=short
+                    '''
+                }
+            }
+        }
+
+        stage('Build and Deploy') {
+            steps {
+                script {
+                    echo 'Building and Deploying with Docker Compose...'
+                    sh '''
+                        docker compose up -d --build
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Nettoyage éventuel
+            cleanWs()
+        }
+        success {
+            echo 'Pipeline completed successfully!'
+        }
+        failure {
+            echo 'Pipeline failed — check logs above.'
+        }
+    }
+}
