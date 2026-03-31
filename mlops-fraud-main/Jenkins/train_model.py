@@ -22,8 +22,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 # DagsHub & MLflow Config from .env or Environment Variables
-DAGSHUB_USERNAME = os.getenv('DAGSHUB_USERNAME', 'bassem.benhamed')
-DAGSHUB_REPO = os.getenv('DAGSHUB_REPO_NAME', 'mlops-sep-25')
+DAGSHUB_USERNAME = os.getenv('DAGSHUB_USERNAME')
+DAGSHUB_REPO = os.getenv('DAGSHUB_REPO_NAME', 'mlops-fraud')
 MLFLOW_TRACKING_URI = os.getenv('MLFLOW_TRACKING_URI', f"https://dagshub.com/{DAGSHUB_USERNAME}/{DAGSHUB_REPO}.mlflow")
 
 # Initialize DagsHub and MLflow

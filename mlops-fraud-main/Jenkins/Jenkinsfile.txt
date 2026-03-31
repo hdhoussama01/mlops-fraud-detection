@@ -7,9 +7,9 @@ pipeline {
         DAGSHUB_TOKEN = credentials('dagshub-token')
 
         // Variables d'environnement pour MLflow
-        MLFLOW_TRACKING_USERNAME = 'bassem.benhamed'
+        MLFLOW_TRACKING_USERNAME = credentials('dagshub-username')
         MLFLOW_TRACKING_PASSWORD = '${DAGSHUB_TOKEN}'
-        MLFLOW_TRACKING_URI = 'https://dagshub.com/bassem.benhamed/mlops-sep-25.mlflow'
+        MLFLOW_TRACKING_URI = credentials('mlflow-tracking-uri')
     }
 
     stages {

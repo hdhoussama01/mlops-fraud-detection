@@ -24,7 +24,7 @@ monitoring/
 Run the complete monitoring pipeline:
 
 ```bash
-cd /Users/bassembenhamed/Desktop/Projects/MLOps
+cd mlops-fraud-main
 ./monitoring/run_monitoring.sh
 ```
 

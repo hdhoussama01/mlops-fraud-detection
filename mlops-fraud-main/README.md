@@ -149,6 +149,6 @@ Le pipeline Jenkins automatise le cycle de vie du modèle :
 
 ## 👥 Auteur
 
-**Bassem Benhamed** - *MLOps Engineer*
+**Oussama Haddouch, Lionel Perin NAGUEU DJAMBONG, Élisée de Chateau ASOPJIO ZANGUE** - *Étudiants M2 IA – Ecole-ITM2*
 
 Projet réalisé dans le cadre d'une mise en œuvre de pipeline MLOps complet.
